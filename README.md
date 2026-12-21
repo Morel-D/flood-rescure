@@ -4,6 +4,11 @@
 
 This repository currently implements **Developer 1's complete game engine, UI, and integration layer**. Developer 2's AI and flood simulation modules are wired in via clean contract stubs returning `null` / `[]` so the game is immediately playable and ready for plug-and-play integration.
 
+## Live Demo
+
+🌐 **https://floodrescure.netlify.app/**
+
+Hosted on Netlify — built automatically from the `main` branch of `nguembu/flood-rescure`.
 ## Getting Started
 
 ```bash
