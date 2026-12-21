@@ -16,6 +16,72 @@ export function canMoveTo(state, x, y) {
 }
 
 /**
+ * Checks whether any step along a planned route has become impassable.
+ */
+export function isPathBlocked(state, path) {
+  if (!Array.isArray(path) || path.length === 0) return false;
+  return path.some((step) => !isCellPassable(state, step.x, step.y));
+}
+
+let alertSeq = 1;
+
+/**
+ * Adds a warning/emergency alert to WorldState (deduplicated by title+message
+ * while still active).
+ */
+export function pushAlert(state, alert, nowMs = Date.now()) {
+  if (!alert || (!alert.message && !alert.title)) return null;
+  if (!Array.isArray(state.alerts)) state.alerts = [];
+
+  const severity =
+    alert.severity === 'critical' || alert.severity === 'warning' || alert.severity === 'info'
+      ? alert.severity
+      : 'warning';
+  const title = alert.title ?? (severity === 'critical' ? 'Critical Alert' : 'Alert');
+  const message = alert.message ?? '';
+
+  // Deduplicate active identical alert by refreshing its expiry
+  const existing = state.alerts.find((a) => a.title === title && a.message === message);
+  if (existing) {
+    existing.expiresAt = nowMs + (alert.ttlMs ?? GAME_CONFIG.ALERT_TTL_MS);
+    return existing;
+  }
+
+  const entry = {
+    id: alert.id ?? `alert-${alertSeq++}`,
+    severity,
+    title,
+    message,
+    expiresAt: nowMs + (alert.ttlMs ?? GAME_CONFIG.ALERT_TTL_MS)
+  };
+
+  state.alerts.unshift(entry);
+  if (state.stats) state.stats.alertsTriggered += 1;
+  if (state.alerts.length > GAME_CONFIG.MAX_VISIBLE_ALERTS + 2) {
+    state.alerts.length = GAME_CONFIG.MAX_VISIBLE_ALERTS + 2;
+  }
+  return entry;
+}
+
+/**
+ * Removes an alert by id (e.g. when player dismisses it in HUD).
+ */
+export function dismissAlert(state, id) {
+  if (!Array.isArray(state.alerts)) return;
+  state.alerts = state.alerts.filter((a) => a.id !== id);
+}
+
+/**
+ * Removes expired alerts. Returns true if any alert was removed.
+ */
+export function pruneExpiredAlerts(state, nowMs = Date.now()) {
+  if (!Array.isArray(state.alerts) || state.alerts.length === 0) return false;
+  const before = state.alerts.length;
+  state.alerts = state.alerts.filter((a) => a.expiresAt > nowMs);
+  return state.alerts.length !== before;
+}
+
+/**
  * Basic orthogonal shortest-path fallback used ONLY when Dev 2's
  * A* Pathfinding module is not yet connected (returns null).
  * Returns an array of {x, y} steps excluding start, or [] if unreachable.
@@ -106,12 +172,16 @@ export function handleDropOffAtDock(state) {
   if (state.boat.passengers <= 0) return { droppedOff: 0 };
 
   const droppedOff = state.boat.passengers;
+  const multiplier = state.difficultyConfig?.scoreMultiplier ?? 1;
+  const points = Math.round(droppedOff * GAME_CONFIG.SCORE_PER_SURVIVOR * multiplier);
   state.boat.passengers = 0;
   state.rescuedCount += droppedOff;
-  state.score += droppedOff * GAME_CONFIG.SCORE_PER_SURVIVOR;
-  state.lastEventMessage = `Dropped off ${droppedOff} survivor${droppedOff > 1 ? 's' : ''} safely at the Rescue Dock! (+${droppedOff * GAME_CONFIG.SCORE_PER_SURVIVOR} pts)`;
+  state.score += points;
+  state.rescueScore = (state.rescueScore ?? 0) + points;
+  if (state.stats) state.stats.tripsToDock += 1;
+  state.lastEventMessage = `Dropped off ${droppedOff} survivor${droppedOff > 1 ? 's' : ''} safely at the Rescue Dock! (+${points} pts)`;
 
-  return { droppedOff };
+  return { droppedOff, points };
 }
 
 /**
@@ -120,6 +190,18 @@ export function handleDropOffAtDock(state) {
 export function tickTimer(state, deltaSeconds) {
   if (state.status !== GAME_STATUS.PLAYING) return;
   state.timeRemaining = Math.max(0, state.timeRemaining - deltaSeconds);
+  if (state.stats) {
+    state.stats.elapsedSeconds = state.difficultyConfig.timerSeconds - state.timeRemaining;
+  }
+
+  if (state.timeRemaining <= 20 && state.timeRemaining > 0 && !state.lowTimeAlertSent) {
+    state.lowTimeAlertSent = true;
+    pushAlert(state, {
+      severity: 'warning',
+      title: 'Low Time',
+      message: 'Less than 20 seconds remaining — hurry to the dock!'
+    });
+  }
 
   if (state.timeRemaining <= 0) {
     state.timeRemaining = 0;
@@ -138,7 +220,10 @@ export function checkMissionCompletion(state) {
   if (state.status !== GAME_STATUS.PLAYING) return false;
   if (state.rescuedCount >= state.totalSurvivors) {
     state.status = GAME_STATUS.WON;
-    state.timeBonus = Math.floor(state.timeRemaining) * GAME_CONFIG.TIME_BONUS_PER_SECOND;
+    const multiplier = state.difficultyConfig?.scoreMultiplier ?? 1;
+    state.timeBonus = Math.round(
+      Math.floor(state.timeRemaining) * GAME_CONFIG.TIME_BONUS_PER_SECOND * multiplier
+    );
     state.score += state.timeBonus;
     state.boat.path = [];
     state.boat.isMoving = false;
@@ -150,22 +235,34 @@ export function checkMissionCompletion(state) {
 
 /**
  * Integration hook for Developer 2's FloodSimulator output.
- * Safely merges floodLevel and per-cell updates into WorldState.
+ * Safely merges floodLevel, per-cell updates, flood events, and emergency alerts into WorldState.
  *
  * Expected shape (all fields optional):
  * {
  *   floodLevel?: number,
  *   cellUpdates?: Array<{ x, y, floodDepth?, riskLevel?, passable?, type? }>,
- *   survivorRiskUpdates?: Array<{ id, floodRisk }>
+ *   survivorRiskUpdates?: Array<{ id, floodRisk }>,
+ *   floodEvents?: Array<{ id?, type?, message?, affectedCells?: Array<{x, y}> }>,
+ *   alerts?: Array<{ id?, severity?: 'critical'|'warning'|'info', title?, message? }>
  * }
+ *
+ * Returns { changed: boolean, passabilityChanged: boolean, events: Array, alertsAdded: number }.
  */
 export function applyFloodUpdate(state, update) {
-  if (!update || typeof update !== 'object') return false;
+  if (!update || typeof update !== 'object') {
+    return { changed: false, passabilityChanged: false, events: [], alertsAdded: 0 };
+  }
 
   let changed = false;
+  let passabilityChanged = false;
+  const events = [];
+  let alertsAdded = 0;
 
   if (typeof update.floodLevel === 'number') {
     state.floodLevel = Math.max(0, Math.min(GAME_CONFIG.MAX_FLOOD_LEVEL, update.floodLevel));
+    if (state.stats) {
+      state.stats.peakFloodLevel = Math.max(state.stats.peakFloodLevel, state.floodLevel);
+    }
     changed = true;
   }
 
@@ -175,7 +272,10 @@ export function applyFloodUpdate(state, update) {
       const cell = state.grid[patch.y][patch.x];
       if (typeof patch.floodDepth === 'number') cell.floodDepth = patch.floodDepth;
       if (typeof patch.riskLevel === 'number') cell.riskLevel = patch.riskLevel;
-      if (typeof patch.passable === 'boolean') cell.passable = patch.passable;
+      if (typeof patch.passable === 'boolean' && cell.passable !== patch.passable) {
+        cell.passable = patch.passable;
+        passabilityChanged = true;
+      }
       if (typeof patch.type === 'string') cell.type = patch.type;
       changed = true;
     }
@@ -191,19 +291,47 @@ export function applyFloodUpdate(state, update) {
     }
   }
 
-  return changed;
+  if (Array.isArray(update.floodEvents) && update.floodEvents.length > 0) {
+    for (const ev of update.floodEvents) {
+      events.push(ev);
+      if (ev.message) {
+        pushAlert(state, {
+          severity: ev.severity ?? 'warning',
+          title: ev.title ?? 'Flood Event',
+          message: ev.message
+        });
+        alertsAdded += 1;
+      }
+    }
+    state.floodEvents = events;
+    changed = true;
+  }
+
+  if (Array.isArray(update.alerts) && update.alerts.length > 0) {
+    for (const alert of update.alerts) {
+      if (pushAlert(state, alert)) alertsAdded += 1;
+    }
+    changed = true;
+  }
+
+  return { changed, passabilityChanged, events, alertsAdded };
 }
 
 /**
  * Integration hook for Developer 2's RescuePlanner output.
  * Stores the AI recommendation without overriding player control.
  */
-export function applyAIRecommendation(state, recommendation) {
+export function applyAIRecommendation(state, recommendation, nowMs = Date.now()) {
   if (!recommendation) {
     state.aiRecommendation = null;
     state.aiStatus = 'idle';
     return;
   }
+
+  const prevTarget = state.aiRecommendation?.targetId;
+  const prevLen = state.aiRecommendation?.route?.length ?? 0;
+  const nextLen = recommendation.route?.length ?? 0;
+  const adapted = prevTarget !== recommendation.targetId || prevLen !== nextLen;
 
   // Enrich with target label/coords from WorldState if Dev 2 only passed targetId
   const group = state.survivors.find((s) => s.id === recommendation.targetId);
@@ -214,4 +342,15 @@ export function applyAIRecommendation(state, recommendation) {
       recommendation.targetCoords ?? (group ? { x: group.x, y: group.y } : undefined)
   };
   state.aiStatus = 'active';
+
+  if (adapted) {
+    state.aiRevision = (state.aiRevision ?? 0) + 1;
+    state.aiUpdatedAt = nowMs;
+  }
+
+  if (Array.isArray(recommendation.alerts)) {
+    for (const alert of recommendation.alerts) {
+      pushAlert(state, alert, nowMs);
+    }
+  }
 }

@@ -14,8 +14,10 @@ function getActiveScene() {
 }
 
 const hud = new HUD('hud-container', {
-  onStart: () => getActiveScene()?.startMission(),
-  onRestart: () => getActiveScene()?.restartMission()
+  onStart: (level) => getActiveScene()?.startMission(level),
+  onRestart: (level) => getActiveScene()?.restartMission(level),
+  onDifficultyChange: (level) => getActiveScene()?.setDifficulty(level),
+  onDismissAlert: (id) => getActiveScene()?.dismissAlert(id)
 });
 
 const aiAdvisor = new AIAdvisor('ai-advisor-container', {

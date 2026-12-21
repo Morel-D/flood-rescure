@@ -29,6 +29,7 @@ export const GAME_STATUS = {
 };
 
 export const GAME_CONFIG = {
+  DEFAULT_DIFFICULTY: 2,
   INITIAL_TIMER_SECONDS: 120,
   MAX_BOAT_CAPACITY: 4,
   MAX_FLOOD_LEVEL: 100,
@@ -36,8 +37,95 @@ export const GAME_CONFIG = {
   SCORE_PER_SURVIVOR: 100,
   TIME_BONUS_PER_SECOND: 10,
   SIMULATION_TICK_MS: 1000,
-  AI_UPDATE_TICK_MS: 1000
+  AI_UPDATE_TICK_MS: 1000,
+  MAX_VISIBLE_ALERTS: 2,
+  ALERT_TTL_MS: 7000
 };
+
+/**
+ * Difficulty level configurations (1–5).
+ * Dev 1 applies timer, boat capacity, starting flood level, and score multiplier.
+ * Dev 2 may read `worldState.difficulty` (1–5) to adjust flood intensity, risk, and AI behavior.
+ */
+export const DIFFICULTY_LEVELS = {
+  1: {
+    level: 1,
+    name: 'Calm',
+    timerSeconds: 150,
+    maxBoatCapacity: 5,
+    initialFloodLevel: 10,
+    scoreMultiplier: 1.0,
+    survivors: [
+      { id: 'group-a', label: 'North-West Block', x: 2, y: 1, count: 2, urgency: URGENCY_LEVELS.HIGH },
+      { id: 'group-b', label: 'East Market', x: 10, y: 2, count: 3, urgency: URGENCY_LEVELS.CRITICAL },
+      { id: 'group-c', label: 'South Cul-de-sac', x: 11, y: 10, count: 2, urgency: URGENCY_LEVELS.MEDIUM }
+    ]
+  },
+  2: {
+    level: 2,
+    name: 'Normal',
+    timerSeconds: 125,
+    maxBoatCapacity: 4,
+    initialFloodLevel: 15,
+    scoreMultiplier: 1.2,
+    survivors: [
+      { id: 'group-a', label: 'North-West Block', x: 2, y: 1, count: 3, urgency: URGENCY_LEVELS.HIGH },
+      { id: 'group-b', label: 'East Market', x: 10, y: 2, count: 4, urgency: URGENCY_LEVELS.CRITICAL },
+      { id: 'group-c', label: 'South Cul-de-sac', x: 11, y: 10, count: 2, urgency: URGENCY_LEVELS.MEDIUM }
+    ]
+  },
+  3: {
+    level: 3,
+    name: 'Rough',
+    timerSeconds: 120,
+    maxBoatCapacity: 4,
+    initialFloodLevel: 20,
+    scoreMultiplier: 1.4,
+    survivors: [
+      { id: 'group-a', label: 'North-West Block', x: 2, y: 1, count: 3, urgency: URGENCY_LEVELS.HIGH },
+      { id: 'group-b', label: 'East Market', x: 10, y: 2, count: 4, urgency: URGENCY_LEVELS.CRITICAL },
+      { id: 'group-c', label: 'South Cul-de-sac', x: 11, y: 10, count: 3, urgency: URGENCY_LEVELS.MEDIUM },
+      { id: 'group-d', label: 'Central Bridge', x: 5, y: 5, count: 3, urgency: URGENCY_LEVELS.HIGH }
+    ]
+  },
+  4: {
+    level: 4,
+    name: 'Severe',
+    timerSeconds: 120,
+    maxBoatCapacity: 3,
+    initialFloodLevel: 25,
+    scoreMultiplier: 1.7,
+    survivors: [
+      { id: 'group-a', label: 'North-West Block', x: 2, y: 1, count: 3, urgency: URGENCY_LEVELS.HIGH },
+      { id: 'group-b', label: 'East Market', x: 10, y: 2, count: 4, urgency: URGENCY_LEVELS.CRITICAL },
+      { id: 'group-c', label: 'South Cul-de-sac', x: 11, y: 10, count: 3, urgency: URGENCY_LEVELS.MEDIUM },
+      { id: 'group-d', label: 'Central Bridge', x: 5, y: 5, count: 3, urgency: URGENCY_LEVELS.HIGH },
+      { id: 'group-e', label: 'West Alley', x: 0, y: 3, count: 3, urgency: URGENCY_LEVELS.CRITICAL }
+    ]
+  },
+  5: {
+    level: 5,
+    name: 'Extreme',
+    timerSeconds: 130,
+    maxBoatCapacity: 3,
+    initialFloodLevel: 30,
+    scoreMultiplier: 2.0,
+    survivors: [
+      { id: 'group-a', label: 'North-West Block', x: 2, y: 1, count: 4, urgency: URGENCY_LEVELS.HIGH },
+      { id: 'group-b', label: 'East Market', x: 10, y: 2, count: 4, urgency: URGENCY_LEVELS.CRITICAL },
+      { id: 'group-c', label: 'South Cul-de-sac', x: 11, y: 10, count: 3, urgency: URGENCY_LEVELS.MEDIUM },
+      { id: 'group-d', label: 'Central Bridge', x: 5, y: 5, count: 3, urgency: URGENCY_LEVELS.HIGH },
+      { id: 'group-e', label: 'West Alley', x: 0, y: 3, count: 3, urgency: URGENCY_LEVELS.CRITICAL },
+      { id: 'group-f', label: 'North Canal', x: 6, y: 0, count: 3, urgency: URGENCY_LEVELS.CRITICAL }
+    ]
+  }
+};
+
+export function getDifficultyConfig(level) {
+  const num = Number(level);
+  if (DIFFICULTY_LEVELS[num]) return DIFFICULTY_LEVELS[num];
+  return DIFFICULTY_LEVELS[GAME_CONFIG.DEFAULT_DIFFICULTY];
+}
 
 export const DOCK_COORDS = { x: 0, y: 10 };
 

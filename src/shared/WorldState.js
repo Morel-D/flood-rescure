@@ -2,6 +2,7 @@ import {
   DOCK_COORDS,
   GAME_CONFIG,
   GAME_STATUS,
+  getDifficultyConfig,
   GRID_SIZE,
   INITIAL_MAP_TYPES,
   INITIAL_SURVIVORS,
@@ -70,10 +71,28 @@ function buildInitialGrid() {
  * @property {string} [reason]
  * @property {Array<string>} [riskWarnings]
  *
+ * @typedef {Object} EmergencyAlert
+ * @property {string} id
+ * @property {'critical'|'warning'|'info'} severity
+ * @property {string} title
+ * @property {string} message
+ * @property {number} expiresAt
+ *
+ * @typedef {Object} FloodEvent
+ * @property {string} [id]
+ * @property {string} [type]
+ * @property {string} [message]
+ * @property {Array<{x: number, y: number}>} [affectedCells]
+ *
  * @returns {WorldState}
  */
-export function createInitialWorldState() {
-  const survivors = INITIAL_SURVIVORS.map((group) => ({
+export function createInitialWorldState(difficulty = GAME_CONFIG.DEFAULT_DIFFICULTY) {
+  const difficultyConfig = getDifficultyConfig(difficulty);
+  const survivorTemplate = Array.isArray(difficultyConfig.survivors)
+    ? difficultyConfig.survivors
+    : INITIAL_SURVIVORS;
+
+  const survivors = survivorTemplate.map((group) => ({
     ...group,
     remaining: group.count,
     rescued: false,
@@ -86,25 +105,50 @@ export function createInitialWorldState() {
     gridSize: GRID_SIZE,
     grid: buildInitialGrid(),
     dock: { ...DOCK_COORDS },
+    difficulty: difficultyConfig.level,
+    difficultyConfig: {
+      level: difficultyConfig.level,
+      name: difficultyConfig.name,
+      timerSeconds: difficultyConfig.timerSeconds,
+      maxBoatCapacity: difficultyConfig.maxBoatCapacity,
+      initialFloodLevel: difficultyConfig.initialFloodLevel,
+      scoreMultiplier: difficultyConfig.scoreMultiplier
+    },
     boat: {
       x: DOCK_COORDS.x,
       y: DOCK_COORDS.y,
       passengers: 0,
-      maxCapacity: GAME_CONFIG.MAX_BOAT_CAPACITY,
+      maxCapacity: difficultyConfig.maxBoatCapacity,
       target: null,
       path: [],
       isMoving: false
     },
     survivors,
-    floodLevel: 15,
-    timeRemaining: GAME_CONFIG.INITIAL_TIMER_SECONDS,
+    floodLevel: difficultyConfig.initialFloodLevel,
+    floodEvents: [],
+    alerts: [],
+    timeRemaining: difficultyConfig.timerSeconds,
     rescuedCount: 0,
     totalSurvivors,
     score: 0,
+    rescueScore: 0,
     timeBonus: 0,
     status: GAME_STATUS.READY,
     aiRecommendation: null,
     aiStatus: 'idle', // 'idle' | 'active' | 'accepted' | 'ignored'
+    aiRevision: 0,
+    aiUpdatedAt: 0,
+    lowTimeAlertSent: false,
+    stats: {
+      tilesTraveled: 0,
+      tripsToDock: 0,
+      peakFloodLevel: difficultyConfig.initialFloodLevel,
+      aiAccepted: 0,
+      aiIgnored: 0,
+      reroutes: 0,
+      alertsTriggered: 0,
+      elapsedSeconds: 0
+    },
     lastEventMessage: 'Click any blue water cell to move the rescue boat.'
   };
 }
@@ -118,6 +162,8 @@ export function cloneWorldState(state) {
     gridSize: state.gridSize,
     grid: state.grid.map((row) => row.map((cell) => ({ ...cell }))),
     dock: { ...state.dock },
+    difficulty: state.difficulty,
+    difficultyConfig: { ...state.difficultyConfig },
     boat: {
       ...state.boat,
       target: state.boat.target ? { ...state.boat.target } : null,
@@ -125,6 +171,17 @@ export function cloneWorldState(state) {
     },
     survivors: state.survivors.map((s) => ({ ...s })),
     floodLevel: state.floodLevel,
+    floodEvents: Array.isArray(state.floodEvents)
+      ? state.floodEvents.map((ev) => ({
+          ...ev,
+          affectedCells: Array.isArray(ev.affectedCells)
+            ? ev.affectedCells.map((c) => ({ ...c }))
+            : undefined
+        }))
+      : [],
+    alerts: Array.isArray(state.alerts)
+      ? state.alerts.map((a) => ({ ...a }))
+      : [],
     timeRemaining: state.timeRemaining,
     rescuedCount: state.rescuedCount,
     totalSurvivors: state.totalSurvivors,

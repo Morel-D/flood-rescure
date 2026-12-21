@@ -1,93 +1,122 @@
-import { GAME_STATUS } from '../shared/constants.js';
+import { DIFFICULTY_LEVELS, GAME_CONFIG, GAME_STATUS } from '../shared/constants.js';
 
 /**
  * Mission HUD & Overlay manager (Developer 1).
- * Displays timer, rescued population, boat capacity, flood level,
- * score, survivor status list, and start/end overlays.
+ * Keeps the top bar chips, emergency alerts, side mission panel,
+ * difficulty selector, and start/end overlays in sync.
  */
 export class HUD {
-  constructor(containerId, { onStart, onRestart } = {}) {
+  constructor(containerId, { onStart, onRestart, onDifficultyChange, onDismissAlert } = {}) {
     this.container = document.getElementById(containerId);
     this.headerStatus = document.getElementById('header-status');
+    this.topLevelEl = document.getElementById('top-level');
+    this.topTimerChip = document.getElementById('top-timer-chip');
+    this.topTimerEl = document.getElementById('top-timer');
+    this.topSavedEl = document.getElementById('top-saved');
+    this.topScoreEl = document.getElementById('top-score');
+    this.alertStackEl = document.getElementById('alert-stack');
+
     this.overlay = document.getElementById('game-overlay');
+    this.overlayEyebrow = document.getElementById('overlay-eyebrow');
     this.overlayTitle = document.getElementById('overlay-title');
     this.overlaySubtitle = document.getElementById('overlay-subtitle');
     this.overlayStats = document.getElementById('overlay-stats');
+    this.difficultyButtonsEl = document.getElementById('difficulty-buttons');
+    this.difficultyMetaEl = document.getElementById('difficulty-meta');
     this.overlayBtn = document.getElementById('overlay-btn');
 
     this.onStart = onStart;
     this.onRestart = onRestart;
+    this.onDifficultyChange = onDifficultyChange;
+    this.onDismissAlert = onDismissAlert;
     this.currentStatus = GAME_STATUS.READY;
+    this.selectedDifficulty = GAME_CONFIG.DEFAULT_DIFFICULTY;
+    this.lastAlertKey = '';
 
     this.buildDOM();
+    this.buildDifficultyPicker();
     this.bindEvents();
+  }
+
+  buildDifficultyPicker() {
+    if (!this.difficultyButtonsEl) return;
+    this.difficultyButtonsEl.innerHTML = Object.values(DIFFICULTY_LEVELS)
+      .map(
+        (cfg) => `
+          <button
+            type="button"
+            class="diff-btn ${cfg.level === this.selectedDifficulty ? 'active' : ''}"
+            data-level="${cfg.level}"
+            title="${cfg.name}"
+          >
+            ${cfg.level}
+          </button>
+        `
+      )
+      .join('');
+
+    this.difficultyButtonsEl.querySelectorAll('.diff-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const level = Number(btn.dataset.level);
+        this.selectedDifficulty = level;
+        this.updateDifficultyPickerUI(level);
+        this.onDifficultyChange?.(level);
+      });
+    });
+
+    this.updateDifficultyPickerUI(this.selectedDifficulty);
+  }
+
+  updateDifficultyPickerUI(level) {
+    const cfg = DIFFICULTY_LEVELS[level] ?? DIFFICULTY_LEVELS[GAME_CONFIG.DEFAULT_DIFFICULTY];
+    if (this.difficultyButtonsEl) {
+      this.difficultyButtonsEl.querySelectorAll('.diff-btn').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.level) === cfg.level);
+      });
+    }
+    if (this.difficultyMetaEl) {
+      const groupCount = cfg.survivors?.length ?? 3;
+      const peopleCount = (cfg.survivors ?? []).reduce((sum, g) => sum + g.count, 0);
+      this.difficultyMetaEl.textContent = `${cfg.name} · ${groupCount} groups (${peopleCount} people) · ${cfg.maxBoatCapacity} seats · ${cfg.scoreMultiplier.toFixed(1)}×`;
+    }
   }
 
   buildDOM() {
     this.container.innerHTML = `
       <h2 class="card-title">
-        <span>Mission Status</span>
-        <span id="hud-phase">READY</span>
+        <span>Boat &amp; Mission</span>
+        <span class="meter-val" id="hud-boat-count">0 / 4 seats</span>
       </h2>
 
-      <div class="stat-grid">
-        <div class="stat-box">
-          <div class="stat-label">Timer</div>
-          <div class="stat-value" id="hud-timer">02:00</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Score</div>
-          <div class="stat-value score-val" id="hud-score">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Rescued</div>
-          <div class="stat-value" id="hud-rescued">0 / 9</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">On Boat</div>
-          <div class="stat-value" id="hud-onboard">0 / 4</div>
-        </div>
-      </div>
-
       <div class="meter">
-        <div class="meter-header">
-          <span>Boat Capacity</span>
-          <span id="hud-cap-text">0 / 4</span>
-        </div>
-        <div class="capacity-pips" id="hud-cap-pips"></div>
+        <div class="capacity-seats" id="hud-cap-seats"></div>
       </div>
 
       <div class="meter">
         <div class="meter-header">
           <span>Flood Level</span>
-          <span id="hud-flood-text">15%</span>
+          <span class="meter-val" id="hud-flood-label">15% · Low</span>
         </div>
         <div class="meter-track">
           <div class="meter-fill flood" id="hud-flood-fill" style="width: 15%"></div>
         </div>
       </div>
 
+      <div class="section-label">Survivor Groups</div>
       <div class="survivor-list" id="hud-survivors"></div>
 
-      <p class="hud-hint" id="hud-message">
-        Click any blue water cell to move the rescue boat.
-      </p>
+      <div class="hud-toast" id="hud-message">
+        Click any water tile to move the rescue boat.
+      </div>
 
       <div class="hud-actions">
-        <button class="btn btn-secondary" id="hud-restart-btn" style="width: 100%">
-          Restart Mission
-        </button>
+        <button class="btn btn-secondary" id="hud-restart-btn">Restart Mission</button>
       </div>
     `;
 
-    this.phaseEl = document.getElementById('hud-phase');
-    this.timerEl = document.getElementById('hud-timer');
-    this.scoreEl = document.getElementById('hud-score');
-    this.rescuedEl = document.getElementById('hud-rescued');
-    this.onboardEl = document.getElementById('hud-onboard');
-    this.capTextEl = document.getElementById('hud-cap-text');
-    this.capPipsEl = document.getElementById('hud-cap-pips');
-    this.floodTextEl = document.getElementById('hud-flood-text');
+    this.boatCountEl = document.getElementById('hud-boat-count');
+    this.capSeatsEl = document.getElementById('hud-cap-seats');
+    this.floodLabelEl = document.getElementById('hud-flood-label');
     this.floodFillEl = document.getElementById('hud-flood-fill');
     this.survivorsEl = document.getElementById('hud-survivors');
     this.messageEl = document.getElementById('hud-message');
@@ -96,14 +125,14 @@ export class HUD {
 
   bindEvents() {
     this.restartBtn.addEventListener('click', () => {
-      this.onRestart?.();
+      this.onRestart?.(this.selectedDifficulty);
     });
 
     this.overlayBtn.addEventListener('click', () => {
       if (this.currentStatus === GAME_STATUS.READY) {
-        this.onStart?.();
+        this.onStart?.(this.selectedDifficulty);
       } else {
-        this.onRestart?.();
+        this.onRestart?.(this.selectedDifficulty);
       }
     });
   }
@@ -115,57 +144,173 @@ export class HUD {
     return `${m}:${s}`;
   }
 
+  getFloodLabel(pct) {
+    if (pct >= 80) return { text: 'Critical', cls: 'danger' };
+    if (pct >= 55) return { text: 'High', cls: 'warn' };
+    if (pct >= 30) return { text: 'Rising', cls: 'gold' };
+    return { text: 'Low', cls: '' };
+  }
+
   update(state) {
     this.currentStatus = state.status;
+    if (typeof state.difficulty === 'number' && state.status === GAME_STATUS.READY) {
+      this.selectedDifficulty = state.difficulty;
+      this.updateDifficultyPickerUI(state.difficulty);
+    }
 
-    // Timer & warning state
-    this.timerEl.textContent = this.formatTime(state.timeRemaining);
-    this.timerEl.classList.toggle('timer-warn', state.timeRemaining <= 20);
+    // Top bar live metrics
+    if (this.topLevelEl) this.topLevelEl.textContent = String(state.difficulty ?? 2);
+    const timeStr = this.formatTime(state.timeRemaining);
+    if (this.topTimerEl) this.topTimerEl.textContent = timeStr;
+    if (this.topTimerChip) this.topTimerChip.classList.toggle('warn', state.timeRemaining <= 20 && state.status === GAME_STATUS.PLAYING);
+    if (this.topSavedEl) this.topSavedEl.textContent = `${state.rescuedCount}/${state.totalSurvivors}`;
+    if (this.topScoreEl) this.topScoreEl.textContent = String(state.score);
 
-    // Core counters
-    this.scoreEl.textContent = String(state.score);
-    this.rescuedEl.textContent = `${state.rescuedCount} / ${state.totalSurvivors}`;
-    this.onboardEl.textContent = `${state.boat.passengers} / ${state.boat.maxCapacity}`;
-    this.capTextEl.textContent = `${state.boat.passengers} / ${state.boat.maxCapacity}`;
+    this.updateAlerts(state);
 
-    // Capacity pips
+    // Status pill in top bar
+    if (this.headerStatus) {
+      const labels = {
+        [GAME_STATUS.READY]: 'Ready',
+        [GAME_STATUS.PLAYING]: 'Active',
+        [GAME_STATUS.WON]: 'Victory',
+        [GAME_STATUS.LOST]: 'Time Up'
+      };
+      this.headerStatus.textContent = labels[state.status] ?? 'Ready';
+      this.headerStatus.className = `status-badge ${state.status}`;
+    }
+
+    // Boat seat indicators
     const isFull = state.boat.passengers >= state.boat.maxCapacity;
-    let pipsHtml = '';
+    this.boatCountEl.textContent = isFull
+      ? `${state.boat.passengers} / ${state.boat.maxCapacity} · FULL`
+      : `${state.boat.passengers} / ${state.boat.maxCapacity} seats`;
+    this.boatCountEl.className = `meter-val ${isFull ? 'gold' : ''}`;
+
+    let seatsHtml = '';
+    this.capSeatsEl.style.gridTemplateColumns = `repeat(${state.boat.maxCapacity}, 1fr)`;
     for (let i = 0; i < state.boat.maxCapacity; i += 1) {
       const filled = i < state.boat.passengers;
-      const cls = filled ? (isFull ? 'pip filled full' : 'pip filled') : 'pip';
-      pipsHtml += `<span class="${cls}"></span>`;
+      const cls = filled ? (isFull ? 'seat filled full' : 'seat filled') : 'seat';
+      seatsHtml += `<div class="${cls}"></div>`;
     }
-    this.capPipsEl.innerHTML = pipsHtml;
+    this.capSeatsEl.innerHTML = seatsHtml;
 
-    // Flood level bar
-    const floodPct = Math.round(state.floodLevel);
-    this.floodTextEl.textContent = `${floodPct}%`;
-    this.floodFillEl.style.width = `${Math.max(0, Math.min(100, floodPct))}%`;
+    // Flood level meter
+    const floodPct = Math.max(0, Math.min(100, Math.round(state.floodLevel)));
+    const floodMeta = this.getFloodLabel(floodPct);
+    this.floodLabelEl.textContent = `${floodPct}% · ${floodMeta.text}`;
+    this.floodLabelEl.className = `meter-val ${floodMeta.cls}`;
+    this.floodFillEl.style.width = `${floodPct}%`;
 
-    // Survivor list
+    // Survivor group rows
     this.survivorsEl.innerHTML = state.survivors
       .map((g) => {
         const cls = g.rescued ? 'survivor-row rescued' : `survivor-row ${g.urgency}`;
-        const statusText = g.rescued ? 'Rescued' : `${g.remaining} left · ${g.urgency}`;
-        return `<div class="${cls}"><span>${g.label}</span><span>${statusText}</span></div>`;
+        const badge = g.rescued ? 'Saved' : `${g.remaining} · ${g.urgency.toUpperCase()}`;
+        return `
+          <div class="${cls}">
+            <div class="survivor-row-left">
+              <span class="urgency-dot"></span>
+              <span class="survivor-name">${g.label}</span>
+            </div>
+            <span class="survivor-meta">${badge}</span>
+          </div>
+        `;
       })
       .join('');
 
-    // Status message
+    // Compact event feedback bar
     this.messageEl.textContent = state.lastEventMessage ?? '';
 
-    const phaseMap = {
-      [GAME_STATUS.READY]: 'Ready to Launch',
-      [GAME_STATUS.PLAYING]: 'Mission Active',
-      [GAME_STATUS.WON]: 'Mission Complete',
-      [GAME_STATUS.LOST]: 'Time Expired'
-    };
-    const phaseLabel = phaseMap[state.status] ?? 'Ready';
-    this.phaseEl.textContent = state.status.toUpperCase();
-    if (this.headerStatus) this.headerStatus.textContent = phaseLabel;
-
     this.updateOverlay(state);
+  }
+
+  updateAlerts(state) {
+    if (!this.alertStackEl) return;
+    const alerts = Array.isArray(state.alerts)
+      ? state.alerts.slice(0, GAME_CONFIG.MAX_VISIBLE_ALERTS)
+      : [];
+
+    const key = alerts.map((a) => `${a.id}:${a.severity}:${a.message}`).join('|');
+    if (key === this.lastAlertKey) return;
+    this.lastAlertKey = key;
+
+    if (alerts.length === 0) {
+      this.alertStackEl.innerHTML = '';
+      return;
+    }
+
+    this.alertStackEl.innerHTML = alerts
+      .map(
+        (alert) => `
+          <div class="alert-item ${alert.severity}">
+            <div class="alert-content">
+              <div class="alert-title">${alert.title}</div>
+              <div class="alert-message">${alert.message}</div>
+            </div>
+            <button type="button" class="alert-close" data-alert-id="${alert.id}" aria-label="Dismiss alert">×</button>
+          </div>
+        `
+      )
+      .join('');
+
+    this.alertStackEl.querySelectorAll('.alert-close').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.onDismissAlert?.(btn.dataset.alertId);
+      });
+    });
+  }
+
+  computeGrade(state) {
+    const rate = state.totalSurvivors > 0 ? state.rescuedCount / state.totalSurvivors : 0;
+    const timeRatio = state.difficultyConfig?.timerSeconds
+      ? state.timeRemaining / state.difficultyConfig.timerSeconds
+      : 0;
+
+    if (rate >= 1 && timeRatio >= 0.35) return { letter: 'S', cls: 'grade-s' };
+    if (rate >= 1 && timeRatio >= 0.15) return { letter: 'A', cls: 'grade-a' };
+    if (rate >= 1) return { letter: 'B', cls: 'grade-b' };
+    if (rate >= 0.65) return { letter: 'C', cls: 'grade-c' };
+    return { letter: 'D', cls: 'grade-d' };
+  }
+
+  buildSummaryHTML(state) {
+    const stats = state.stats ?? {};
+    const rescuePct = state.totalSurvivors > 0
+      ? Math.round((state.rescuedCount / state.totalSurvivors) * 100)
+      : 0;
+    const elapsed = this.formatTime(stats.elapsedSeconds ?? 0);
+    const grade = this.computeGrade(state);
+    const aiTotal = (stats.aiAccepted ?? 0) + (stats.aiIgnored ?? 0);
+    const aiText = aiTotal > 0 ? `${stats.aiAccepted ?? 0} / ${aiTotal}` : '—';
+    const mult = state.difficultyConfig?.scoreMultiplier ?? 1;
+
+    return `
+      <div class="summary-header">
+        <div class="grade-badge ${grade.cls}">${grade.letter}</div>
+        <div class="summary-score-block">
+          <span class="summary-score-label">Final Score · Lvl ${state.difficulty} (${state.difficultyConfig?.name ?? ''})</span>
+          <strong class="summary-score-value">${state.score}</strong>
+        </div>
+      </div>
+
+      <div class="overlay-stats-grid">
+        <div class="overlay-stat">Rescued<strong>${state.rescuedCount}/${state.totalSurvivors} (${rescuePct}%)</strong></div>
+        <div class="overlay-stat">Time Used<strong>${elapsed}</strong></div>
+        <div class="overlay-stat">Distance<strong>${stats.tilesTraveled ?? 0} tiles</strong></div>
+        <div class="overlay-stat">Dock Trips<strong>${stats.tripsToDock ?? 0}</strong></div>
+        <div class="overlay-stat">Peak Flood<strong>${Math.round(stats.peakFloodLevel ?? state.floodLevel)}%</strong></div>
+        <div class="overlay-stat">AI Followed<strong>${aiText}</strong></div>
+      </div>
+
+      <div class="summary-breakdown">
+        <span>Rescue: +${state.rescueScore ?? 0}</span>
+        <span>Time Bonus: +${state.timeBonus ?? 0}</span>
+        <span>${mult.toFixed(1)}× Mult</span>
+        ${stats.reroutes > 0 ? `<span>Reroutes: ${stats.reroutes}</span>` : ''}
+      </div>
+    `;
   }
 
   updateOverlay(state) {
@@ -177,38 +322,33 @@ export class HUD {
     this.overlay.classList.remove('hidden');
 
     if (state.status === GAME_STATUS.READY) {
+      this.overlayEyebrow.textContent = 'Rescue Mission';
       this.overlayTitle.textContent = 'Flood Rescue';
       this.overlaySubtitle.textContent =
-        'Click water tiles to steer your rescue boat, pick up stranded survivor groups, and deliver them to the Rescue Dock before time runs out.';
+        'Pilot your rescue boat through the flooded neighborhood, evacuate stranded groups, and return them to the dock before time runs out.';
       this.overlayStats.classList.add('hidden');
       this.overlayBtn.textContent = 'Start Mission';
       return;
     }
 
     if (state.status === GAME_STATUS.WON) {
-      this.overlayTitle.textContent = 'Mission Complete!';
-      this.overlaySubtitle.textContent = 'All survivor groups were safely evacuated to the Rescue Dock.';
+      this.overlayEyebrow.textContent = 'Mission Complete';
+      this.overlayTitle.textContent = 'Everyone Saved!';
+      this.overlaySubtitle.textContent =
+        'All survivor groups reached the Rescue Dock safely.';
       this.overlayStats.classList.remove('hidden');
-      this.overlayStats.innerHTML = `
-        <div class="overlay-stat">Rescued<strong>${state.rescuedCount} / ${state.totalSurvivors}</strong></div>
-        <div class="overlay-stat">Time Left<strong>${this.formatTime(state.timeRemaining)}</strong></div>
-        <div class="overlay-stat">Time Bonus<strong>+${state.timeBonus}</strong></div>
-        <div class="overlay-stat">Final Score<strong>${state.score}</strong></div>
-      `;
+      this.overlayStats.innerHTML = this.buildSummaryHTML(state);
       this.overlayBtn.textContent = 'Play Again';
       return;
     }
 
     if (state.status === GAME_STATUS.LOST) {
-      this.overlayTitle.textContent = 'Mission Ended';
-      this.overlaySubtitle.textContent = 'The rescue timer expired before everyone could be evacuated.';
+      this.overlayEyebrow.textContent = 'Mission Summary';
+      this.overlayTitle.textContent = 'Time Expired';
+      this.overlaySubtitle.textContent =
+        'The timer ran out before everyone could reach the dock.';
       this.overlayStats.classList.remove('hidden');
-      this.overlayStats.innerHTML = `
-        <div class="overlay-stat">Rescued<strong>${state.rescuedCount} / ${state.totalSurvivors}</strong></div>
-        <div class="overlay-stat">On Boat<strong>${state.boat.passengers}</strong></div>
-        <div class="overlay-stat">Flood Level<strong>${Math.round(state.floodLevel)}%</strong></div>
-        <div class="overlay-stat">Final Score<strong>${state.score}</strong></div>
-      `;
+      this.overlayStats.innerHTML = this.buildSummaryHTML(state);
       this.overlayBtn.textContent = 'Try Again';
     }
   }

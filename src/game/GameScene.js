@@ -20,8 +20,12 @@ import {
   applyFloodUpdate,
   checkMissionCompletion,
   computeBasicClickPath,
+  dismissAlert,
   handleDropOffAtDock,
   handleRescueAtCell,
+  isPathBlocked,
+  pruneExpiredAlerts,
+  pushAlert,
   tickTimer
 } from './GameSystems.js';
 
@@ -111,9 +115,12 @@ export class GameScene extends Phaser.Scene {
       this.runAIRecommendationHook();
     }
 
+    // Prune expired HUD emergency alerts
+    const alertsPruned = pruneExpiredAlerts(this.state);
+
     // Throttle smooth HUD timer updates
     this.uiAccumulator += deltaMs;
-    if (this.uiAccumulator >= 120) {
+    if (alertsPruned || this.uiAccumulator >= 120) {
       this.uiAccumulator = 0;
       this.emitState();
     }
@@ -128,12 +135,65 @@ export class GameScene extends Phaser.Scene {
     const update = updateFloodSimulation(cloneWorldState(this.state), elapsedMs);
     if (!update) return;
 
-    const changed = applyFloodUpdate(this.state, update);
-    if (changed) {
-      this.syncMapTiles();
-      this.syncSurvivors();
-      this.refreshRiskOverlay();
-      this.emitState();
+    const { changed, passabilityChanged, events } = applyFloodUpdate(this.state, update);
+    if (!changed) return;
+
+    this.syncMapTiles();
+    this.syncSurvivors();
+    this.refreshRiskOverlay();
+
+    if (events.length > 0) {
+      this.playFloodEventEffects(events);
+    }
+
+    // Dynamic route adaptation: if a flood update blocked the boat's active path,
+    // stop safely and ask Dev 2's A* Pathfinding for a new route.
+    if (passabilityChanged && this.state.boat.isMoving && isPathBlocked(this.state, this.state.boat.path)) {
+      const target = this.state.boat.target ? { ...this.state.boat.target } : null;
+      this.boat.stop();
+      this.state.boat.path = [];
+      this.state.boat.isMoving = false;
+      this.refreshPlayerRouteOverlay();
+
+      if (target) {
+        if (this.state.stats) this.state.stats.reroutes += 1;
+        this.showFloatingText(this.state.boat.x, this.state.boat.y, 'REROUTING', '#fbbf24');
+        pushAlert(this.state, {
+          severity: 'warning',
+          title: 'Route Blocked',
+          message: 'Active route flooded — calculating a new path.'
+        });
+        this.moveBoatToCell(target.x, target.y, 'Route blocked — switched to an alternate path.');
+      }
+    }
+
+    this.emitState();
+  }
+
+  /**
+   * Plays visual ripple/flash effects on cells impacted by dynamic flood events
+   * reported by Developer 2's FloodSimulator.
+   */
+  playFloodEventEffects(events) {
+    for (const ev of events) {
+      const cells = Array.isArray(ev.affectedCells) ? ev.affectedCells : [];
+      for (const cell of cells) {
+        if (!isInBounds(cell.x, cell.y, GRID_SIZE)) continue;
+        const px = cell.x * TILE_SIZE + TILE_SIZE / 2;
+        const py = cell.y * TILE_SIZE + TILE_SIZE / 2;
+        const color = ev.severity === 'critical' ? 0xef4444 : 0x38bdf8;
+        const pulse = this.add.rectangle(px, py, TILE_SIZE - 4, TILE_SIZE - 4, color, 0.45).setDepth(9);
+        pulse.setStrokeStyle(2, 0xffffff, 0.8);
+
+        this.tweens.add({
+          targets: pulse,
+          alpha: 0,
+          scale: 1.12,
+          duration: 900,
+          ease: 'Cubic.easeOut',
+          onComplete: () => pulse.destroy()
+        });
+      }
     }
   }
 
@@ -146,35 +206,65 @@ export class GameScene extends Phaser.Scene {
     const recommendation = getRescueRecommendation(cloneWorldState(this.state));
     if (!recommendation) return;
 
-    const currentTarget = this.state.aiRecommendation?.targetId;
-    const isNewTarget = currentTarget !== recommendation.targetId;
+    const current = this.state.aiRecommendation;
+    const isSameTarget = current?.targetId === recommendation.targetId;
+    const isSameRouteLen = (current?.route?.length ?? 0) === (recommendation.route?.length ?? 0);
 
-    // Keep player's ignore choice until the AI recommends a different target
-    if (!isNewTarget && this.state.aiStatus === 'ignored') return;
+    // Keep player's ignore choice until the AI adapts target or route length
+    if (isSameTarget && isSameRouteLen && this.state.aiStatus === 'ignored') return;
+
+    // Avoid resetting "accepted" status if nothing meaningfully changed
+    if (isSameTarget && isSameRouteLen && this.state.aiStatus === 'accepted') return;
 
     applyAIRecommendation(this.state, recommendation);
     this.refreshAIRouteOverlay();
     this.emitState();
   }
 
-  startMission() {
+  setDifficulty(level) {
+    if (this.state.status === GAME_STATUS.PLAYING) return;
+    this.state = createInitialWorldState(level);
+    this.boat.maxCapacity = this.state.boat.maxCapacity;
+    this.boat.reset(this.state.boat.x, this.state.boat.y);
+    this.syncMapTiles();
+    this.buildSurvivors();
+    this.refreshOverlays();
+    this.emitState();
+  }
+
+  dismissAlert(id) {
+    dismissAlert(this.state, id);
+    this.emitState();
+  }
+
+  startMission(level = null) {
+    if (level !== null) {
+      this.state = createInitialWorldState(level);
+      this.boat.maxCapacity = this.state.boat.maxCapacity;
+      this.boat.reset(this.state.boat.x, this.state.boat.y);
+      this.syncMapTiles();
+      this.buildSurvivors();
+      this.refreshOverlays();
+    }
     this.state.status = GAME_STATUS.PLAYING;
-    this.state.lastEventMessage = 'Mission active! Click any blue water cell to navigate.';
+    this.state.lastEventMessage = `Level ${this.state.difficulty} (${this.state.difficultyConfig.name}) active! Click any water tile to navigate.`;
     this.simAccumulator = 0;
     this.aiAccumulator = 0;
     this.emitState();
   }
 
-  restartMission() {
-    this.state = createInitialWorldState();
+  restartMission(level = null) {
+    const nextLevel = level ?? this.state.difficulty;
+    this.state = createInitialWorldState(nextLevel);
     this.state.status = GAME_STATUS.PLAYING;
     this.simAccumulator = 0;
     this.aiAccumulator = 0;
     this.uiAccumulator = 0;
 
+    this.boat.maxCapacity = this.state.boat.maxCapacity;
     this.boat.reset(this.state.boat.x, this.state.boat.y);
     this.syncMapTiles();
-    this.syncSurvivors();
+    this.buildSurvivors();
     this.refreshOverlays();
     this.emitState();
   }
@@ -187,6 +277,7 @@ export class GameScene extends Phaser.Scene {
     if (!rec || this.state.status !== GAME_STATUS.PLAYING) return;
 
     this.state.aiStatus = 'accepted';
+    if (this.state.stats) this.state.stats.aiAccepted += 1;
     const target = rec.targetCoords;
 
     // Prefer Dev 2's suggested route if valid; otherwise resolve path normally
@@ -211,6 +302,7 @@ export class GameScene extends Phaser.Scene {
   ignoreAIRecommendation() {
     if (!this.state.aiRecommendation) return;
     this.state.aiStatus = 'ignored';
+    if (this.state.stats) this.state.stats.aiIgnored += 1;
     this.aiRouteGraphics.clear();
     this.state.lastEventMessage = 'AI recommendation ignored. You remain in command.';
     this.emitState();
@@ -287,6 +379,11 @@ export class GameScene extends Phaser.Scene {
 
     if (path.length === 0) {
       this.state.lastEventMessage = 'Destination is currently unreachable.';
+      pushAlert(this.state, {
+        severity: 'critical',
+        title: 'Path Unreachable',
+        message: 'No safe water route is available to that target.'
+      });
       this.emitState();
       return;
     }
@@ -309,6 +406,7 @@ export class GameScene extends Phaser.Scene {
 
         this.state.boat.x = cell.x;
         this.state.boat.y = cell.y;
+        if (this.state.stats) this.state.stats.tilesTraveled += 1;
         this.state.boat.path.shift();
         this.refreshPlayerRouteOverlay();
 

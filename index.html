@@ -3,48 +3,83 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Flood Rescue — Emergency Response Game</title>
+    <title>Flood Rescue</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
     <div id="app">
       <header class="top-bar">
         <div class="brand">
-          <span class="brand-badge">RESCUE OPS</span>
-          <h1>Flood Rescue</h1>
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2L4 7v6c0 5.5 3.4 9.7 8 11 4.6-1.3 8-5.5 8-11V7l-8-5z" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1>Flood Rescue</h1>
+            <span class="brand-sub">Emergency Response</span>
+          </div>
         </div>
-        <div class="header-status" id="header-status">Ready to Launch</div>
+
+        <div class="top-stats">
+          <div class="top-chip">
+            <span class="chip-label">Lvl</span>
+            <span class="chip-value chip-accent" id="top-level">2</span>
+          </div>
+          <div class="top-chip" id="top-timer-chip">
+            <span class="chip-label">Time</span>
+            <span class="chip-value" id="top-timer">02:00</span>
+          </div>
+          <div class="top-chip">
+            <span class="chip-label">Saved</span>
+            <span class="chip-value chip-success" id="top-saved">0/9</span>
+          </div>
+          <div class="top-chip">
+            <span class="chip-label">Score</span>
+            <span class="chip-value chip-gold" id="top-score">0</span>
+          </div>
+          <div class="status-badge" id="header-status">Ready</div>
+        </div>
       </header>
 
       <main class="layout">
         <section class="map-panel">
-          <div id="game-container"></div>
+          <div class="map-frame">
+            <div id="game-container"></div>
+
+            <div id="game-overlay" class="overlay hidden">
+              <div class="overlay-card">
+                <div class="overlay-eyebrow" id="overlay-eyebrow">Rescue Mission</div>
+                <h2 id="overlay-title">Flood Rescue</h2>
+                <p id="overlay-subtitle">
+                  Pilot your rescue boat through the flooded neighborhood, evacuate stranded groups, and return them to the dock before time runs out.
+                </p>
+                <div id="overlay-stats" class="overlay-stats hidden"></div>
+                <div class="difficulty-picker" id="difficulty-picker">
+                  <div class="difficulty-label">Select Difficulty</div>
+                  <div class="difficulty-buttons" id="difficulty-buttons"></div>
+                  <div class="difficulty-meta" id="difficulty-meta"></div>
+                </div>
+                <button id="overlay-btn" class="btn btn-primary btn-lg">Start Mission</button>
+              </div>
+            </div>
+          </div>
 
           <div class="map-legend">
-            <span><i class="swatch swatch-water"></i>Water (Passable)</span>
-            <span><i class="swatch swatch-dock"></i>Rescue Dock</span>
+            <span><i class="swatch swatch-water"></i>Water</span>
+            <span><i class="swatch swatch-dock"></i>Dock</span>
             <span><i class="swatch swatch-house"></i>Building</span>
             <span><i class="swatch swatch-road"></i>Road</span>
             <span><i class="swatch swatch-blocked"></i>Blocked</span>
             <span><i class="swatch swatch-route"></i>AI Route</span>
           </div>
-
-          <div id="game-overlay" class="overlay hidden">
-            <div class="overlay-card">
-              <h2 id="overlay-title">Flood Rescue</h2>
-              <p id="overlay-subtitle">
-                Navigate your rescue boat through the flooded neighborhood, pick up survivors,
-                and return them to the Rescue Dock before time runs out.
-              </p>
-              <div id="overlay-stats" class="overlay-stats hidden"></div>
-              <button id="overlay-btn" class="btn btn-primary">Start Mission</button>
-            </div>
-          </div>
         </section>
 
         <aside class="side-panel">
+          <div id="alert-stack" class="alert-stack"></div>
           <div id="hud-container" class="card"></div>
-          <div id="ai-advisor-container" class="card"></div>
+          <div id="ai-advisor-container" class="card card-ai"></div>
         </aside>
       </main>
     </div>
