@@ -4,6 +4,7 @@ import {
   TILE_TYPES
 } from '../shared/constants.js';
 import { isInBounds } from '../shared/WorldState.js';
+import { getDifficultyConfig } from './DifficultyConfig.js';
 
 /**
  * Flood Simulator module (Developer 2 — AI & Simulation).
@@ -18,7 +19,8 @@ import { isInBounds } from '../shared/WorldState.js';
  * - Returns `null` when there is nothing to do (deltaMs <= 0 or invalid input).
  *
  * Design decisions (validated with Developer 1):
- *   Q1: floodLevel grows linearly at 0.5 units/second, capped at MAX_FLOOD_LEVEL.
+ *   Q1: floodLevel grows linearly, rate depends on `worldState.difficultyLevel`
+ *       (1..5, default 3 -> 0.5 units/second), capped at MAX_FLOOD_LEVEL.
  *   Q2: water/dock are always passable; road is passable only when floodDepth >= 20;
  *       house/blocked are never passable.
  *   Q3: per-cell floodDepth:
@@ -32,8 +34,23 @@ import { isInBounds } from '../shared/WorldState.js';
 /** Minimum floodDepth for a ROAD cell to become passable (Q2). */
 const ROAD_PASSABLE_DEPTH = 20;
 
-/** Linear flood growth rate per second (Q1). */
-const FLOOD_RATE_PER_SECOND = 0.5;
+/** Default flood growth rate per second when no difficulty is set (level 3). */
+const DEFAULT_FLOOD_RATE_PER_SECOND = 0.5;
+
+/**
+ * Computes the flood growth rate from the world state's difficulty level.
+ * @param {import('../shared/WorldState.js').WorldState} worldState
+ * @returns {number}
+ */
+function getFloodRatePerSecond(worldState) {
+  const level = worldState && typeof worldState.difficultyLevel === 'number'
+    ? worldState.difficultyLevel
+    : 3;
+  const cfg = getDifficultyConfig(level);
+  return cfg && typeof cfg.floodRatePerSecond === 'number'
+    ? cfg.floodRatePerSecond
+    : DEFAULT_FLOOD_RATE_PER_SECOND;
+}
 
 /**
  * Computes the target per-cell floodDepth for a given cell type and global level.
@@ -93,9 +110,10 @@ export function updateFloodSimulation(worldState, deltaMs) {
     return null;
   }
 
-  // --- Global flood level progression (Q1) ----------------------------
+  // --- Global flood level progression (Q1, difficulty-aware) ---------
   const currentLevel = typeof worldState.floodLevel === 'number' ? worldState.floodLevel : 0;
-  const deltaLevel = FLOOD_RATE_PER_SECOND * (deltaMs / 1000);
+  const ratePerSecond = getFloodRatePerSecond(worldState);
+  const deltaLevel = ratePerSecond * (deltaMs / 1000);
   const nextLevel = Math.min(GAME_CONFIG.MAX_FLOOD_LEVEL, currentLevel + deltaLevel);
 
   // If we're already at max and nothing can change, avoid useless patches
