@@ -106,6 +106,7 @@ export function createInitialWorldState(difficulty = GAME_CONFIG.DEFAULT_DIFFICU
     grid: buildInitialGrid(),
     dock: { ...DOCK_COORDS },
     difficulty: difficultyConfig.level,
+    difficultyLevel: difficultyConfig.level, // Alias read by Dev 2 FloodSimulator & PriorityEngine
     difficultyConfig: {
       level: difficultyConfig.level,
       name: difficultyConfig.name,
@@ -163,6 +164,7 @@ export function cloneWorldState(state) {
     grid: state.grid.map((row) => row.map((cell) => ({ ...cell }))),
     dock: { ...state.dock },
     difficulty: state.difficulty,
+    difficultyLevel: state.difficulty,
     difficultyConfig: { ...state.difficultyConfig },
     boat: {
       ...state.boat,
