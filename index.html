@@ -1,13 +1,54 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>flood-rescue</title>
+    <title>Flood Rescue — Emergency Response Game</title>
+    <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <header class="top-bar">
+        <div class="brand">
+          <span class="brand-badge">RESCUE OPS</span>
+          <h1>Flood Rescue</h1>
+        </div>
+        <div class="header-status" id="header-status">Ready to Launch</div>
+      </header>
+
+      <main class="layout">
+        <section class="map-panel">
+          <div id="game-container"></div>
+
+          <div class="map-legend">
+            <span><i class="swatch swatch-water"></i>Water (Passable)</span>
+            <span><i class="swatch swatch-dock"></i>Rescue Dock</span>
+            <span><i class="swatch swatch-house"></i>Building</span>
+            <span><i class="swatch swatch-road"></i>Road</span>
+            <span><i class="swatch swatch-blocked"></i>Blocked</span>
+            <span><i class="swatch swatch-route"></i>AI Route</span>
+          </div>
+
+          <div id="game-overlay" class="overlay hidden">
+            <div class="overlay-card">
+              <h2 id="overlay-title">Flood Rescue</h2>
+              <p id="overlay-subtitle">
+                Navigate your rescue boat through the flooded neighborhood, pick up survivors,
+                and return them to the Rescue Dock before time runs out.
+              </p>
+              <div id="overlay-stats" class="overlay-stats hidden"></div>
+              <button id="overlay-btn" class="btn btn-primary">Start Mission</button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="side-panel">
+          <div id="hud-container" class="card"></div>
+          <div id="ai-advisor-container" class="card"></div>
+        </aside>
+      </main>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

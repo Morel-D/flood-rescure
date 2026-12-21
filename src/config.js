@@ -1,22 +1,17 @@
-import Phaser from "phaser";
-import GameScene from "./game/GameScene";
+import Phaser from 'phaser';
+import { CANVAS_SIZE } from './shared/constants.js';
+import { GameScene } from './game/GameScene.js';
 
-const config = {
+/**
+ * Phaser 3 game configuration.
+ */
+export const phaserConfig = {
   type: Phaser.AUTO,
-
-  width: 1000,
-  height: 650,
-
-  backgroundColor: "#1e293b",
-
-  scene: [GameScene],
-
-  physics: {
-    default: "arcade",
-    arcade: {
-      debug: false,
-    },
-  },
+  parent: 'game-container',
+  width: CANVAS_SIZE,
+  height: CANVAS_SIZE,
+  backgroundColor: '#0d2137',
+  pixelArt: true,
+  roundPixels: true,
+  scene: [GameScene]
 };
-
-export default config;
