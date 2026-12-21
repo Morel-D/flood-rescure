@@ -4,7 +4,16 @@ A 2D rescue game addressing **urban flash floods in Cameroon**, where rising wat
 
 ---
 
+
+## Live Demo
+
+🌐 **https://floodrescure.netlify.app/**
+
+Hosted on Netlify — built automatically from the `main` branch of `nguembu/flood-rescure`.
+## Getting Started
+
 ## Setup and Controls
+
 
 ```bash
 npm install
