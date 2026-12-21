@@ -253,3 +253,48 @@ Modifier ces constantes suffit à ajuster le comportement sans toucher à la log
 - `src/shared/WorldState.js` : contrat partagé (Dev 1)
 - `src/game/GameSystems.js` : points d'intégration (Dev 1)
 - `docs/INTEGRATION_GUIDE.md` : guide pour Developer 1
+
+
+## 10. Extensions (fonctionnalités additionnelles)
+
+### 10.1 Difficulty levels (1–5)
+
+`src/simulation/DifficultyConfig.js` expose 5 niveaux :
+
+| Level | Label | floodRatePerSecond | horizonMultiplier |
+|---|---|---|---|
+| 1 | Very Easy | 0.25 | 1.0 |
+| 2 | Easy | 0.35 | 1.0 |
+| 3 | Normal | 0.50 | 1.0 |
+| 4 | Hard | 0.70 | 1.2 |
+| 5 | Extreme | 1.00 | 1.5 |
+
+Chaque niveau définit aussi `riskThresholds` et `aiWeights`. Utilisé par `FloodSimulator` (taux de montée) via `worldState.difficultyLevel`.
+
+### 10.2 Dynamic flood events
+
+`src/simulation/FloodEventManager.js` génère des événements déterministes (PRNG mulberry32) :
+- `surge` — augmente `floodDepth` dans un rayon
+- `debris` — bloque des cellules
+- `drain` — réduit `floodDepth`
+
+Un événement toutes les 20s, cap à 5. `computeAffectedArea` calcule les cellules touchées.
+
+### 10.3 Changing routes
+
+`src/ai/RouteMonitor.js` :
+- `isRouteStillValid(route, worldState)` — vérifie chaque cellule
+- `monitorAndRecalculateRoute(worldState)` — recalcule via A* si bloqué
+
+### 10.4 AI adaptation
+
+`RescuePlanner` recalcule déjà les priorités à chaque tick IA (`GAME_CONFIG.AI_UPDATE_TICK_MS`). `PriorityEngine` utilise les pondérations du niveau de difficulté.
+
+### 10.5 Emergency alerts
+
+`src/ai/AlertEngine.js` — 5 types d'alertes triées par sévérité :
+- `critical-survivor` — survivant en risque critique
+- `route-cut` — route bloquée
+- `time-low` — temps restant < 15s
+- `boat-full` — bateau plein
+- `survivor-stranded` — survivant inaccessible
